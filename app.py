@@ -21,6 +21,7 @@ from flask_socketio import SocketIO, emit, join_room, leave_room
 from jinja2 import TemplateNotFound
 from dotenv import load_dotenv
 from client_error_store import ClientErrorStore
+from theater_redirect import install_redirect, parse_target
 
 # Load environment variables
 load_dotenv()
@@ -45,6 +46,9 @@ class Config:
     GIT_PULL_HOUR = int(os.getenv("GIT_PULL_DAILY_HOUR", "3"))
     GIT_PULL_MINUTE = int(os.getenv("GIT_PULL_DAILY_MINUTE", "0"))
     DEBUG = os.getenv("FLASK_DEBUG", "").lower() in {"1", "true"}
+
+    # Address of the theater app; set it to send visitors there (see Readme).
+    REDIRECT_TARGET = parse_target(os.getenv("REDIRECT_TARGET"))
 
 
 class DirectorManager:
@@ -383,6 +387,9 @@ def index():
 @app.route("/<path:path>.html")
 def serve_html(path):
     """Serve HTML templates."""
+    if path == "umzug":
+        # Only for theater_redirect.py, which fills it in.
+        abort(404)
     try:
         return render_template(f"{path}.html")
     except TemplateNotFound:
@@ -595,6 +602,9 @@ def serve_static(path):
     return send_from_directory("static", path)
 
 
+install_redirect(app, config, _load_plays_data)
+
+
 # Socket.IO handlers
 @socketio.on("connect")
 def handle_connect():
@@ -788,6 +798,8 @@ if __name__ == "__main__":
     # Start git pull scheduler (only in production or main process)
     if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not config.DEBUG:
         git_scheduler.start()
+    if config.REDIRECT_TARGET:
+        print(f"[umzug] pages lead to {config.REDIRECT_TARGET}")
 
     # Run the app
     socketio.run(
