@@ -37,6 +37,90 @@
     rel="stylesheet" />
 
   <link rel="stylesheet" href="/static/css/styles.css?v=20260720-settings-v5" />
+  <!-- Theater app banner: styles and script stay in this file, because HTML is always
+       fetched fresh while CSS and JS files sit in the service worker and CDN caches. -->
+  <style>
+    .app-banner {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      align-items: center;
+      gap: var(--space-3);
+      max-width: 1040px;
+      margin: var(--space-5) auto 0;
+      padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+      color: var(--color-text);
+      background: linear-gradient(var(--color-primary-light), var(--color-primary-light)), var(--color-surface);
+      border: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
+      border-radius: var(--radius-xl);
+    }
+
+    .app-banner[hidden] {
+      display: none;
+    }
+
+    .app-banner p {
+      margin: 0;
+    }
+
+    .app-banner-link,
+    .app-banner-link:hover {
+      min-height: 44px;
+      font-weight: var(--font-weight-semibold);
+      /* White on the orange of the light and dark theme would be too faint. */
+      color: #111827;
+      background-color: var(--color-primary);
+      text-decoration: none;
+    }
+
+    .app-banner-link:hover {
+      background-color: var(--color-primary-hover);
+    }
+
+    body.pink-mode .app-banner-link {
+      color: #ffffff;
+    }
+
+    .app-banner-close {
+      width: 44px;
+      height: 44px;
+      color: inherit;
+      font: inherit;
+      font-size: var(--font-size-2xl);
+      line-height: 1;
+      background: transparent;
+      border: 0;
+      border-radius: var(--radius-lg);
+      cursor: pointer;
+    }
+
+    .app-banner-close:hover {
+      background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+    }
+
+    @media (max-width: 768px) {
+      .app-banner {
+        margin-top: 0;
+        padding-left: var(--space-4);
+        border-width: 0 0 1px;
+        border-radius: 0;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .app-banner {
+        grid-template-columns: 1fr auto;
+      }
+
+      .app-banner-close {
+        grid-area: 1 / 2;
+        align-self: start;
+      }
+
+      .app-banner-link {
+        grid-area: 2 / 1 / auto / -1;
+      }
+    }
+  </style>
   <script src="/static/js/vendor/papaparse.min.js" defer></script>
 
   <!-- Cloudflare Web Analytics -->
@@ -611,6 +695,52 @@
       <button onclick="closeSettingsModal()" class="btn btn-secondary">Schließen</button>
     </div>
   </div>
+
+  <!-- Theater app banner -->
+  <aside id="app-banner" class="app-banner no-print" aria-label="Hinweis zur Theater-App">
+    <p><strong>Unsere Drehbücher sind jetzt in der Theater-App.</strong> Dort steht immer die aktuelle Fassung.</p>
+    <a id="app-banner-link" class="btn app-banner-link" href="https://app.kolpingtheater-ramsen.de/">Zur Theater-App</a>
+    <button type="button" id="app-banner-close" class="app-banner-close" aria-label="Hinweis schließen">×</button>
+  </aside>
+  <script id="app-banner-script">
+    ;(() => {
+      const CLOSED_KEY = 'theater-app-banner-closed'
+      // The same IDs the theater app accepts.
+      const PLAY_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
+      // "default" is only a second name for this play, see static/data/plays.json.
+      const DEFAULT_PLAY = 'sommerstueck2026'
+
+      const banner = document.getElementById('app-banner')
+      const link = document.getElementById('app-banner-link')
+
+      // Storage access throws when the browser blocks it.
+      const attempt = (action) => {
+        try {
+          return action()
+        } catch (e) {
+          return null
+        }
+      }
+
+      // Same lookup as main.js. Switching plays reloads the page, so the link
+      // always belongs to the play on screen, even if another tab switches.
+      let playId =
+        new URLSearchParams(location.search).get('play') ||
+        attempt(() => localStorage.getItem('playId')) ||
+        ''
+      if (playId === 'default') playId = DEFAULT_PLAY
+      if (PLAY_ID.test(playId)) {
+        link.href += `?target=${encodeURIComponent(`theaterapp://app/productions/${playId}`)}`
+      }
+
+      // Closed for this visit only.
+      banner.hidden = attempt(() => sessionStorage.getItem(CLOSED_KEY)) === 'true'
+      document.getElementById('app-banner-close').addEventListener('click', () => {
+        banner.hidden = true
+        attempt(() => sessionStorage.setItem(CLOSED_KEY, 'true'))
+      })
+    })()
+  </script>
 
   <!-- Main Script Container -->
   <div id="script-container" class="script-container loading-skeleton" aria-busy="true">
