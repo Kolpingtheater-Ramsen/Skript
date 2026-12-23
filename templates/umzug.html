@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Das Drehbuch ist jetzt in der Theater-App</title>
+  <noscript>
+    <meta http-equiv="refresh" content="0;url={{ target }}" />
+  </noscript>
+  <!-- Everything inline: this page must work while the old offline copy is being removed. -->
+  <style>
+    :root { color-scheme: light dark; --page: #f8f6f0; --card: #fff; --text: #202823; --line: #20282333; --accent: #b83e16; --on-accent: #fff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --page: #171c19; --card: #232a26; --text: #f1f0ea; --line: #f1f0ea33; --accent: #ffa584; --on-accent: #4a1500; }
+    }
+    body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    /* Without notes nobody should see more than a blink of this page. */
+    main { box-sizing: border-box; max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem; animation: appear .2s 1s both; }
+    main.has-notes { animation: none; }
+    @keyframes appear { from { visibility: hidden; opacity: 0; } }
+    h1 { margin: 0 0 .5rem; font-size: 1.5rem; line-height: 1.25; }
+    h2 { margin: 0 0 .5rem; font-size: 1.125rem; }
+    p { margin: 0 0 1rem; }
+    section { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card); }
+    section[hidden] { display: none; }
+    textarea { box-sizing: border-box; width: 100%; height: 16rem; margin-bottom: .75rem; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--page); color: inherit; font: inherit; resize: vertical; }
+    button, .continue { box-sizing: border-box; display: inline-block; min-height: 3rem; padding: .7rem 1.25rem; border: 2px solid var(--accent); border-radius: 1.5rem; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .continue { background: var(--accent); color: var(--on-accent); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    label { display: flex; gap: .6rem; align-items: center; min-height: 3rem; margin-top: .5rem; }
+    input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--accent); }
+    #copy-status { margin: .5rem 0 0; }
+    #copy-status:empty { display: none; }
+  </style>
+</head>
+
+<body>
+  <main id="moved">
+    <h1>Das Drehbuch ist jetzt in der Theater-App</h1>
+    <p>Diese Seite wird nicht mehr weitergeführt. In der Theater-App meldest du dich mit deinem Konto an.</p>
+
+    <section id="notes" aria-labelledby="notes-title" hidden>
+      <h2 id="notes-title">Nimm deine Notizen mit</h2>
+      <p>Deine Notizen von hier sind nur in diesem Browser gespeichert und kommen nicht von selbst mit. Kopiere sie und schick sie dir zum Beispiel selbst als Nachricht. In der Theater-App kannst du sie dann als private Notiz an die Textstellen setzen.</p>
+      <textarea id="notes-text" aria-labelledby="notes-title" readonly></textarea>
+      <button id="copy-notes" type="button">Notizen kopieren</button>
+      <p id="copy-status" role="status"></p>
+      <label><input id="skip-notes" type="checkbox" /> Beim nächsten Mal gleich zur Theater-App</label>
+    </section>
+
+    <a id="continue" class="continue" href="{{ target }}">Weiter zur Theater-App</a>
+  </main>
+
+  <!-- data-cfasync: Cloudflare must not defer this script. -->
+  <script data-cfasync="false">
+    (() => {
+      const target = {{ target|tojson }}
+      const playNames = {{ play_names|tojson }}
+      const NOTES_PREFIX = 'script-notes:'
+      const SKIP_KEY = 'umzug-notizen-erledigt'
+
+      /** Remove the installed offline copy; a stuck browser must not hold anyone up. */
+      function removeOfflineCopy() {
+        const workers = async () => {
+          const registrations = await navigator.serviceWorker.getRegistrations()
+          await Promise.all(registrations.map((registration) => registration.unregister()))
+        }
+        const oldCaches = async () => {
+          const names = await caches.keys()
+          await Promise.all(names.filter((name) => name.startsWith('drehbuch-cache-')).map((name) => caches.delete(name)))
+        }
+        return Promise.race([
+          Promise.allSettled([workers(), oldCaches()]),
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ])
+      }
+
+      /** All notes of this browser: [{ playId, notes: { lineId: text } }] */
+      function readNotes() {
+        return Object.keys(localStorage)
+          .filter((key) => key.startsWith(NOTES_PREFIX))
+          .sort()
+          .map((key) => {
+            let notes = {}
+            try {
+              notes = JSON.parse(localStorage.getItem(key)) || {}
+            } catch (error) { /* unreadable, nothing to save */ }
+            return {
+              playId: key.slice(NOTES_PREFIX.length),
+              notes: Object.fromEntries(
+                Object.entries(notes).filter(([, note]) => typeof note === 'string' && note.trim())
+              ),
+            }
+          })
+          .filter((play) => Object.keys(play.notes).length)
+      }
+
+      /**
+       * The lines of a play by the ID its notes use (Renderer.getLineId). It
+       * counts rows after the old site prepared them, so its own code does that.
+       */
+      async function readLines(playId) {
+        const lines = new Map()
+        try {
+          const { dataManager } = await import('/static/js/data-manager.js')
+          const rows = dataManager.normalizeData(JSON.parse(localStorage.getItem(`scriptData:${playId}`)))
+          rows.forEach((row, index) => {
+            const text = row['Text/Anweisung'] || ''
+            lines.set(`${row.Szene || ''}-${row.Charakter || ''}-${index}-${text.substring(0, 50).length}`, text)
+          })
+        } catch (error) {
+          console.warn('Notes are shown without their lines:', error)
+        }
+        return lines
+      }
+
+      function describeNote(lineId, note, lines) {
+        const [, scene, speaker] = lineId.match(/^(.*?)-(.*)-\d+-\d+$/s) || []
+        const place = [scene && `Szene ${scene}`, speaker].filter(Boolean).join(', ')
+        const line = (lines?.get(lineId) || '').replace(/\s+/g, ' ')
+        const excerpt = line.length > 90 ? `${line.slice(0, 90).replace(/\s+\S*$/, '')} …` : line
+        return [[place, excerpt && `„${excerpt}“`].filter(Boolean).join(': '), `Notiz: ${note.trim()}`]
+          .filter(Boolean)
+          .join('\n')
+      }
+
+      function describeNotes(plays, linesByPlay = new Map()) {
+        const position = (lineId) => Number(lineId.match(/-(\d+)-\d+$/)?.[1] ?? 0)
+        return plays
+          .map(({ playId, notes }) => [
+            `Meine Notizen: ${playNames[playId] || playId}`,
+            ...Object.keys(notes)
+              .sort((a, b) => position(a) - position(b))
+              .map((lineId) => describeNote(lineId, notes[lineId], linesByPlay.get(playId))),
+          ].join('\n\n'))
+          .join('\n\n\n')
+      }
+
+      async function offerNotes(plays) {
+        const byId = (id) => document.getElementById(id)
+        const text = byId('notes-text')
+        text.value = describeNotes(plays)
+        byId('notes').hidden = false
+        byId('moved').classList.add('has-notes')
+
+        byId('copy-notes').addEventListener('click', async () => {
+          let copied = false
+          try {
+            await navigator.clipboard.writeText(text.value)
+            copied = true
+          } catch (error) {
+            text.focus()
+            text.select()
+            copied = document.execCommand('copy')
+          }
+          byId('copy-status').textContent = copied
+            ? 'Kopiert.'
+            : 'Das Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn von Hand.'
+        })
+        byId('skip-notes').addEventListener('change', (event) => {
+          // Newer notes are offered again.
+          if (event.target.checked) localStorage.setItem(SKIP_KEY, JSON.stringify(plays))
+          else localStorage.removeItem(SKIP_KEY)
+        })
+        byId('continue').addEventListener('click', async (event) => {
+          event.preventDefault()
+          // Once more: loading the lines below may have filled the old cache again.
+          await removeOfflineCopy()
+          location.assign(target)
+        })
+
+        const linesByPlay = new Map()
+        for (const { playId } of plays) linesByPlay.set(playId, await readLines(playId))
+        text.value = describeNotes(plays, linesByPlay)
+      }
+
+      let plays = []
+      try {
+        plays = readNotes()
+        if (localStorage.getItem(SKIP_KEY) === JSON.stringify(plays)) plays = []
+      } catch (error) { /* no storage, so no notes either */ }
+
+      const removed = removeOfflineCopy()
+      if (plays.length) offerNotes(plays)
+      else removed.then(() => location.replace(target))
+    })()
+  </script>
+</body>
+
+</html>

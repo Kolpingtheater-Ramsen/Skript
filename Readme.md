@@ -118,6 +118,19 @@ python -m http.server 8765
 
 Dann `http://localhost:8765/` öffnen. Der Viewer lädt `static/data/plays.json` und die Google-Sheet-CSV direkt im Browser. Ohne Socket.IO-Backend schaltet Director Mode automatisch in einen lokalen Marker-Modus; Live-Sync zwischen Geräten bleibt optional über den Flask/Socket.IO-Server verfügbar.
 
+### Umleitung auf die Theater-App
+
+Mit der Umgebungsvariable `REDIRECT_TARGET` führt die Seite auf die Theater-App. Ohne sie ändert sich nichts. Erlaubt ist nur eine reine `https://`-Adresse, zum Ausprobieren auch `http://localhost:<Port>/`; alles andere wird mit einer Warnung im Log ignoriert.
+
+```bash
+REDIRECT_TARGET=https://app.kolpingtheater-ramsen.de/ python app.py
+```
+
+- `/` und alle `*.html` leiten mit 302 auf `/umzug` um. Diese kleine Seite entfernt die installierte Offline-Kopie und geht sofort zur Theater-App weiter, mit `?play=<id>` direkt zum Stück. Sie hält nur an, wenn in diesem Browser Notizen liegen, und bietet sie zum Kopieren an.
+- `/sw.js` liefert `sw-umzug.js`, damit auch offene Seiten und alte Installationen verschwinden.
+- `/api/*`, `/static/*`, Socket.IO und das Fehlerdashboard (`/errors.html`) bleiben erreichbar.
+- Zurück: Variable entfernen und neu starten. Notizen und Einstellungen in den Browsern bleiben dabei erhalten.
+
 ## Datenquelle
 
 - Die Inhalte werden aus einer Google-Sheet-CSV geladen (siehe `script.js`).
